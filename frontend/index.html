@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Convo Coach</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Header / welcome -->
+    <header class="hero">
+      <div class="logo" aria-hidden="true">💬</div>
+      <div>
+        <h1>Convo Coach</h1>
+        <p class="tagline">Your friendly sidekick for taking the first step and saying hi.</p>
+      </div>
+    </header>
+
+    <!-- Mode picker -->
+    <nav class="modes" role="tablist" aria-label="Choose a mode">
+      <button class="mode active" role="tab" aria-selected="true" data-mode="starters">
+        <span class="mode-icon">✨</span>
+        <span class="mode-name">Starters</span>
+        <span class="mode-desc">Get 3 openers</span>
+      </button>
+      <button class="mode" role="tab" aria-selected="false" data-mode="practice">
+        <span class="mode-icon">🎭</span>
+        <span class="mode-name">Practice</span>
+        <span class="mode-desc">Rehearse the chat</span>
+      </button>
+      <button class="mode" role="tab" aria-selected="false" data-mode="coach">
+        <span class="mode-icon">🧭</span>
+        <span class="mode-name">Coach</span>
+        <span class="mode-desc">Check your message</span>
+      </button>
+    </nav>
+
+    <main class="layout">
+      <!-- Context card -->
+      <section class="card context">
+        <h2>Who do you want to talk to?</h2>
+        <label>
+          Their name or who they are
+          <input id="person" type="text" placeholder="e.g. Maya from my chemistry class" />
+        </label>
+        <label>
+          What you have in common
+          <input id="common" type="text" placeholder="e.g. we both like anime and drawing" />
+        </label>
+        <label>
+          The situation
+          <input id="situation" type="text" placeholder="e.g. we sit together at lunch" />
+        </label>
+        <p class="hint">The more you share, the better your coach can help. 🌱</p>
+      </section>
+
+      <!-- Chat -->
+      <section class="card chat">
+        <div class="chat-head">
+          <h2 id="mode-title">✨ Conversation starters</h2>
+          <button id="reset" class="ghost" type="button">Start over</button>
+        </div>
+        <p id="mode-help" class="mode-help"></p>
+
+        <div id="messages" class="messages" aria-live="polite"></div>
+
+        <div id="confidence" class="confidence" hidden>
+          <span class="confidence-emoji">🎉</span>
+          <div>
+            <strong>You're ready, go send it!</strong>
+            <p id="confidence-text">You just practiced a real conversation. The hardest part is already done.</p>
+          </div>
+        </div>
+
+        <form id="composer" class="composer">
+          <textarea id="message" rows="1" placeholder="Type here…" aria-label="Your message"></textarea>
+          <button id="send" type="submit" class="primary">Send</button>
+        </form>
+        <div class="composer-extra">
+          <button id="done-practice" class="ghost small" type="button" hidden>I'm done practicing ✅</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">Made with 💛 for shy students everywhere.</footer>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="script.js"></script>
+</body>
+</html>
