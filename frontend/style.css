@@ -135,6 +135,24 @@ body {
   background: #fffdfb;
   transition: border-color 0.15s;
 }
+.context select {
+  width: 100%;
+  margin-top: 6px;
+  padding: 11px 14px;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  font: inherit;
+  color: var(--ink);
+  background: #fffdfb;
+}
+.preferences summary { cursor: pointer; margin-bottom: 14px; font-weight: 700; }
+.service-status { padding: 10px 16px; border-radius: 14px; background: #fff4c9; margin: 0 0 18px; }
+.service-status[data-mode="live"] { background: #eafaf4; }
+.service-status[data-mode="offline"] { background: var(--danger-bg); }
+.bubble.advice { max-width: 100%; background: #f0fbf7; border-left: 3px solid var(--mint); }
+#clear-session { margin-top: 10px; white-space: normal; }
+.context select:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--brand-dark); outline-offset: 3px; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
 .context input:focus,
 .composer textarea:focus {
   outline: none;

@@ -1,0 +1,28 @@
+{
+  "name": "convo-coach",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Phoenix Spark 2.0 conversation coach",
+  "type": "module",
+  "engines": {
+    "node": "^22.13.0 || >=24.0.0"
+  },
+  "scripts": {
+    "dev": "node --watch backend/server.js",
+    "start": "node backend/server.js",
+    "test": "node --test",
+    "check": "node --check frontend/script.js && node --check backend/server.js && node --check backend/app.js"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "openai": "^7.74.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1",
+    "supertest": "^7.3.2"
+  }
+}

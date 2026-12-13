@@ -1,11 +1,12 @@
 // Convo Coach frontend
-// API contract (do not change):
-//   POST /api/chat  { mode, context: {person, common, situation}, history, message }
-//   -> { reply }  or  { error }
+// Both endpoints accept { mode, context, history, message }.
+// Replies include { reply, advice, demo } and starters include a three-item array.
 
 const API_URL = "/api/chat";
 const REQUEST_TIMEOUT_MS = 30000;
 const PRACTICE_TURNS_FOR_CONFIDENCE = 3;
+const CONTEXT_KEYS = ["person", "common", "situation", "relationship", "personality", "tone"];
+const SESSION_KEY = "convo-coach-session-v1";
 
 const MODES = {
   starters: {
@@ -28,7 +29,7 @@ const MODES = {
   },
   coach: {
     title: "🧭 Message coach",
-    help: "Paste the message you're thinking of sending and get kind, honest feedback before you hit send.",
+    help: "Check a draft or ask what to say next. Your coach remembers this mode's conversation.",
     placeholder: "Paste or type the message you want to send…",
     send: "Get feedback",
     typing: "Reading your message…",
@@ -43,7 +44,10 @@ const state = {
   history: { starters: [], practice: [], coach: [] }, // [{role: "user"|"assistant", content}]
   practiceTurns: 0,
   loading: false,
-  lastRequest: null,
+  active: null,
+  failed: { starters: null, practice: null, coach: null },
+  drafts: { starters: "", practice: "", coach: "" },
+  showConfidence: false,
 };
 
 // ---------- Elements ----------
@@ -52,6 +56,11 @@ const els = {
   person: $("person"),
   common: $("common"),
   situation: $("situation"),
+  relationship: $("relationship"),
+  personality: $("personality"),
+  tone: $("tone"),
+  serviceStatus: $("service-status"),
+  clearSession: $("clear-session"),
   messages: $("messages"),
   form: $("composer"),
   input: $("message"),
@@ -66,24 +75,68 @@ const els = {
 };
 const modeButtons = document.querySelectorAll(".mode");
 
-// ---------- Context (saved so a refresh doesn't lose it) ----------
-["person", "common", "situation"].forEach((key) => {
-  const saved = localStorage.getItem("cc-" + key);
-  if (saved) els[key].value = saved;
-  els[key].addEventListener("input", () => localStorage.setItem("cc-" + key, els[key].value));
-});
+// ---------- Current-tab session only; no permanent conversation storage ----------
+function recentHistory(history) {
+  const selected = [];
+  let size = 0;
+  for (const entry of history.slice(-20).reverse()) {
+    if (size + entry.content.length > 24000) break;
+    selected.unshift(entry);
+    size += entry.content.length;
+  }
+  return selected;
+}
+
+function saveSession() {
+  try {
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+      context: getContext(), mode: state.mode,
+      history: Object.fromEntries(Object.entries(state.history).map(([mode, history]) => [mode, recentHistory(history.filter((msg) => !msg.pending))])),
+      practiceTurns: state.practiceTurns, showConfidence: state.showConfidence,
+    }));
+  } catch { /* Storage can be disabled or full; the app still works in memory. */ }
+}
+
+function restoreSession() {
+  try {
+    // Remove values saved permanently by the previous frontend version.
+    ["person", "common", "situation"].forEach((key) => localStorage.removeItem("cc-" + key));
+  } catch { /* Private browsing can block storage. */ }
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
+    if (!saved) return;
+    CONTEXT_KEYS.forEach((key) => {
+      if (typeof saved.context?.[key] === "string") els[key].value = saved.context[key].slice(0, els[key].maxLength > 0 ? els[key].maxLength : 100);
+    });
+    for (const mode of Object.keys(MODES)) {
+      const history = saved.history?.[mode];
+      if (Array.isArray(history)) {
+        state.history[mode] = recentHistory(history.filter((msg) =>
+          ["user", "assistant"].includes(msg?.role) && typeof msg.content === "string" && msg.content.length > 0 && msg.content.length <= 4000
+        ).map((msg) => ({ role: msg.role, content: msg.content,
+          advice: typeof msg.advice === "string" ? msg.advice.slice(0, 1200) : "",
+          starters: validStarters(msg.starters) ? msg.starters : undefined,
+        })));
+      }
+    }
+    if (Object.hasOwn(MODES, saved.mode)) state.mode = saved.mode;
+    state.practiceTurns = Number.isInteger(saved.practiceTurns) && saved.practiceTurns >= 0 ? saved.practiceTurns : 0;
+    state.showConfidence = saved.showConfidence === true;
+  } catch { /* Invalid saved data should not prevent startup. */ }
+}
+
+CONTEXT_KEYS.forEach((key) => els[key].addEventListener("input", saveSession));
 
 function getContext() {
-  return {
-    person: els.person.value.trim(),
-    common: els.common.value.trim(),
-    situation: els.situation.value.trim(),
-  };
+  return Object.fromEntries(CONTEXT_KEYS.map((key) => [key, els[key].value.trim()]));
 }
 
 // ---------- Mode switching ----------
 function setMode(mode) {
+  state.drafts[state.mode] = els.input.value;
   state.mode = mode;
+  els.input.value = state.drafts[mode];
+  autosize();
   const cfg = MODES[mode];
   modeButtons.forEach((btn) => {
     const on = btn.dataset.mode === mode;
@@ -95,6 +148,7 @@ function setMode(mode) {
   els.input.placeholder = cfg.placeholder;
   els.send.textContent = cfg.send;
   renderAll();
+  saveSession();
 }
 
 modeButtons.forEach((btn) => btn.addEventListener("click", () => setMode(btn.dataset.mode)));
@@ -108,6 +162,9 @@ function renderAll() {
   } else {
     history.forEach((msg) => renderMessage(msg));
   }
+  if (state.active?.request.mode === state.mode) showTyping();
+  const failure = state.failed[state.mode];
+  if (failure) showError(failure.title, failure.detail, failure.request);
   updatePracticeUI();
   scrollToBottom();
 }
@@ -137,12 +194,13 @@ function renderMessage(msg) {
     return;
   }
   if (state.mode === "starters") {
-    renderStarters(msg.content);
+    renderStarters(msg.content, msg.starters);
   } else if (state.mode === "coach") {
     addBubble("ai feedback", "Coach's feedback", msg.content);
   } else {
     addBubble("ai", els.person.value.trim() || "Them", msg.content);
   }
+  if (msg.advice) addBubble("ai advice", "Try this next", msg.advice);
 }
 
 function addBubble(kind, who, text) {
@@ -181,8 +239,12 @@ function parseStarters(reply) {
   return openers.length ? openers : [text];
 }
 
-function renderStarters(reply) {
-  const openers = parseStarters(reply);
+function validStarters(items) {
+  return Array.isArray(items) && items.length === 3 && items.every((item) => typeof item === "string" && item.trim() && item.length <= 500);
+}
+
+function renderStarters(reply, starters) {
+  const openers = validStarters(starters) ? starters : parseStarters(reply).slice(0, 3);
   const wrap = document.createElement("div");
   wrap.className = "starters";
 
@@ -236,8 +298,13 @@ async function copyText(text, button) {
     ta.value = text;
     document.body.appendChild(ta);
     ta.select();
-    document.execCommand("copy");
+    let copied = false;
+    try { copied = document.execCommand("copy"); } catch { /* Browser disallows copying. */ }
     ta.remove();
+    if (!copied) {
+      showToast("Copy was blocked. Select the opener text and copy it manually.");
+      return;
+    }
   }
   button.textContent = "✅ Copied!";
   button.classList.add("copied");
@@ -266,7 +333,7 @@ function hideTyping() {
   if (t) t.remove();
 }
 
-function showError(title, detail) {
+function showError(title, detail, request) {
   const div = document.createElement("div");
   div.className = "error";
   div.innerHTML = `<span aria-hidden="true">😕</span>`;
@@ -279,9 +346,10 @@ function showError(title, detail) {
   retry.type = "button";
   retry.className = "ghost small";
   retry.textContent = "↻ Try again";
+  retry.disabled = state.loading;
   retry.addEventListener("click", () => {
-    div.remove();
-    if (state.lastRequest) sendRequest(state.lastRequest);
+    if (state.loading || state.failed[request.mode]?.request !== request) return;
+    sendRequest(request);
   });
   body.append(strong, p, retry);
   div.appendChild(body);
@@ -314,9 +382,10 @@ function showConfidence() {
   els.confidenceText.textContent =
     `You just practiced ${n} message${n === 1 ? "" : "s"}` +
     (name ? ` with ${name}` : "") +
-    ". The hardest part is already done. Take a breath and go for it! 💪";
+    ". Take a breath and try a small hello when you both feel comfortable. 💪";
   state.showConfidence = true;
   updatePracticeUI();
+  saveSession();
   scrollToBottom();
 }
 
@@ -326,146 +395,172 @@ els.donePractice.addEventListener("click", showConfidence);
 els.form.addEventListener("submit", (e) => {
   e.preventDefault();
   if (state.loading) return;
-
-  const ctx = getContext();
+  const context = getContext();
   let message = els.input.value.trim();
-  let display = message;
-
   if (state.mode === "starters") {
-    if (!ctx.person && !ctx.common && !ctx.situation) {
+    if (!Object.values(context).some(Boolean) && !message) {
       showToast("Add a little about the person first 🌱");
       els.person.focus();
       return;
     }
-    if (!message) {
-      message = "Give me 3 conversation starters.";
-      display = "Give me 3 conversation starters ✨";
-    }
+    message ||= "Give me 3 conversation starters.";
   } else if (!message) {
-    showToast(state.mode === "coach" ? "Type the message you want feedback on ✍️" : "Type something to say 💬");
+    showToast(state.mode === "coach" ? "Type a draft or ask for advice ✍️" : "Type something to say 💬");
     els.input.focus();
     return;
   }
 
-  // If the last message failed and the user moved on, drop it from the AI's history
-  const hist = state.history[state.mode];
-  if (state.lastRequest && state.lastRequest.mode === state.mode && hist.length && hist[hist.length - 1].role === "user") {
-    hist.pop();
-  }
-  state.lastRequest = null;
-
+  // A failed message stays visible until retried or replaced, but never goes to the AI twice.
+  state.history[state.mode] = state.history[state.mode].filter((msg) => !msg.pending);
   const request = {
-    mode: state.mode,
-    context: ctx,
-    history: state.history[state.mode].map(({ role, content }) => ({ role, content })),
-    message,
-    display,
+    mode: state.mode, context, message,
+    history: recentHistory(state.history[state.mode]).map(({ role, content }) => ({ role, content })),
   };
-
-  state.history[state.mode].push({ role: "user", content: message, display });
-  renderMessage({ role: "user", content: message, display });
+  state.history[state.mode].push({ role: "user", content: message, pending: true });
   els.input.value = "";
+  state.drafts[state.mode] = "";
   autosize();
   sendRequest(request);
 });
 
+function failRequest(request, title, detail) {
+  state.failed[request.mode] = { request, title, detail };
+}
+
 async function sendRequest(request) {
-  state.lastRequest = request;
+  if (state.loading) return;
+  state.failed[request.mode] = null;
+  const active = { request, controller: new AbortController() };
+  state.active = active;
   setLoading(true);
-  showTyping();
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
+  renderAll();
+  const timer = setTimeout(() => active.controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const res = await fetch(API_URL, {
+    const res = await fetch(request.mode === "starters" ? "/api/starters" : API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mode: request.mode,
-        context: request.context,
-        history: request.history,
-        message: request.message,
-      }),
-      signal: controller.signal,
+      body: JSON.stringify(request),
+      signal: active.controller.signal,
     });
-
-    let data = null;
-    try {
-      data = await res.json();
-    } catch {
-      /* not JSON */
-    }
-
-    hideTyping();
-
-    if (data && data.error) {
-      showError("Your coach hit a snag", friendlyBackendError(data.error));
+    let data;
+    try { data = await res.json(); } catch { /* A proxy may return an HTML error page. */ }
+    if (state.active !== active) return;
+    if (!res.ok || data?.error) {
+      failRequest(request, "Your coach hit a snag", friendlyBackendError(data?.code, res.status));
       return;
     }
-    if (!res.ok || !data || typeof data.reply !== "string") {
-      showError("Something went wrong on our side", httpMessage(res.status));
+    if (typeof data?.reply !== "string" || !data.reply.trim() ||
+        typeof data.demo !== "boolean" || (request.mode === "starters" && !validStarters(data.starters))) {
+      failRequest(request, "The answer was incomplete", "Please try again to get a complete response.");
       return;
     }
-
-    // Only keep the reply if the user is still on the same mode's conversation
-    state.history[request.mode].push({ role: "assistant", content: data.reply });
-    if (state.mode === request.mode) renderMessage({ role: "assistant", content: data.reply });
-
+    updateServiceStatus(data.demo);
+    const history = state.history[request.mode];
+    if (history.at(-1)?.pending) delete history.at(-1).pending;
+    history.push({ role: "assistant", content: data.reply, starters: data.starters, advice: data.advice });
+    state.history[request.mode] = recentHistory(history);
     if (request.mode === "practice") {
       state.practiceTurns += 1;
       if (state.practiceTurns === PRACTICE_TURNS_FOR_CONFIDENCE) showConfidence();
-      updatePracticeUI();
     }
-    state.lastRequest = null;
-    scrollToBottom();
-  } catch (err) {
-    hideTyping();
-    if (err.name === "AbortError") {
-      showError("That took too long", "Your coach is thinking extra hard. Give it another try in a moment.");
-    } else {
-      showError(
-        "Can't reach Convo Coach",
-        "Check your internet connection, or make sure the server is running (cd backend && python app.py)."
-      );
-    }
+    saveSession();
+  } catch (error) {
+    if (state.active !== active) return;
+    failRequest(request, error.name === "AbortError" ? "That took too long" : "Can't reach Convo Coach",
+      error.name === "AbortError" ? "Give it another try in a moment." : "Check your connection and try again. The coach may be temporarily offline.");
   } finally {
     clearTimeout(timer);
-    setLoading(false);
+    // Reset may already have started a different request. Never touch its state.
+    if (state.active === active) {
+      state.active = null;
+      setLoading(false);
+      renderAll();
+    }
   }
 }
 
-function friendlyBackendError(error) {
-  const e = String(error).toLowerCase();
-  if (e.includes("rate") || e.includes("429")) return "Lots of people are chatting right now. Wait a few seconds and try again.";
-  if (e.includes("key") || e.includes("auth")) return "The AI isn't set up correctly yet (API key problem). Ask your team to check the backend.";
-  if (e.includes("mode")) return "That mode isn't available right now. Try another one.";
-  return "Something unexpected happened. Try again in a moment.";
-}
-
-function httpMessage(status) {
-  if (status === 404) return "The chat service couldn't be found. Make sure you opened the app from the backend server.";
-  if (status === 429) return "Lots of people are chatting right now. Wait a few seconds and try again.";
-  if (status >= 500) return "The server had a hiccup. Try again in a moment.";
-  return "We got an unexpected answer from the server. Try again in a moment.";
+function friendlyBackendError(code, status) {
+  const messages = {
+    VALIDATION: "Check your context and message lengths, then try again. You can start over if the chat is too long.",
+    RATE_LIMIT: "Lots of messages at once! Wait a minute, then try again.",
+    AI_RATE_LIMIT: "The AI is busy or its credits are used up. Try later or ask the team to check billing.",
+    AI_AUTH: "The AI connection needs attention. Ask the team to check its server API key and model access.",
+    AI_TIMEOUT: "The coach took too long. Please try again in a moment.",
+    AI_REFUSAL: "Try describing a respectful, everyday conversation you would like help with.",
+    TOO_LARGE: "Please shorten your message or start a new conversation.",
+  };
+  if (messages[code]) return messages[code];
+  if (status === 404) return "The chat service could not be found. Open the app from its server address.";
+  if (status === 429) return messages.RATE_LIMIT;
+  return "The coach could not answer. Please try again in a moment.";
 }
 
 function setLoading(on) {
   state.loading = on;
   els.send.disabled = on;
+  els.form.setAttribute("aria-busy", String(on));
+  els.messages.querySelectorAll(".error button").forEach((button) => { button.disabled = on; });
+}
+
+function cancelActive() {
+  const active = state.active;
+  state.active = null;
+  active?.controller.abort();
+  setLoading(false);
 }
 
 // ---------- Reset ----------
 els.reset.addEventListener("click", () => {
+  if (state.active?.request.mode === state.mode) cancelActive();
   state.history[state.mode] = [];
+  state.failed[state.mode] = null;
+  state.drafts[state.mode] = "";
+  els.input.value = "";
+  autosize();
   if (state.mode === "practice") {
     state.practiceTurns = 0;
     state.showConfidence = false;
   }
-  state.lastRequest = null;
+  saveSession();
   renderAll();
   showToast("Fresh start 🌱");
 });
+
+els.clearSession.addEventListener("click", () => {
+  cancelActive();
+  CONTEXT_KEYS.forEach((key) => { els[key].value = ""; });
+  for (const mode of Object.keys(MODES)) {
+    state.history[mode] = [];
+    state.failed[mode] = null;
+    state.drafts[mode] = "";
+  }
+  state.practiceTurns = 0;
+  state.showConfidence = false;
+  els.input.value = "";
+  setMode("starters");
+  try { sessionStorage.removeItem(SESSION_KEY); } catch { /* Storage is optional. */ }
+  showToast("Session data cleared");
+});
+
+// ---------- Service status ----------
+function updateServiceStatus(demo) {
+  els.serviceStatus.dataset.mode = demo ? "demo" : "live";
+  els.serviceStatus.textContent = demo
+    ? "Demo mode · Context-based sample responses, not AI-generated."
+    : "AI mode · Your messages are sent to OpenAI for suggestions. Avoid sharing private details.";
+}
+
+async function checkService() {
+  try {
+    const res = await fetch("/api/health", { signal: AbortSignal.timeout(5000), cache: "no-store" });
+    const data = await res.json();
+    if (!res.ok || typeof data.demo !== "boolean") throw new Error("Unavailable");
+    updateServiceStatus(data.demo);
+  } catch {
+    els.serviceStatus.dataset.mode = "offline";
+    els.serviceStatus.textContent = "Coach connection unavailable. You can try sending again in a moment.";
+  }
+}
 
 // ---------- Textarea niceties ----------
 function autosize() {
@@ -480,4 +575,7 @@ els.input.addEventListener("keydown", (e) => {
   }
 });
 
-setMode("starters");
+restoreSession();
+setMode(state.mode);
+if (state.showConfidence) showConfidence();
+checkService();

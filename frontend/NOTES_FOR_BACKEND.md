@@ -1,40 +1,16 @@
-# Notes for the backend partner
+# Frontend/backend handoff
 
-The frontend was redesigned. **The API contract is unchanged**, and nothing in `backend/` was edited.
+The backend is now Node.js + Express. Start the whole app from the root with `npm install` and `npm run dev`. See [README.md](../README.md) for setup, API examples, privacy, and tests.
 
-## What the frontend sends
-
-`POST /api/chat`
-
-```json
-{
-  "mode": "starters" | "practice" | "coach",
-  "context": { "person": "Maya", "common": "anime and drawing", "situation": "we sit together at lunch" },
-  "history": [
-    { "role": "user", "content": "Hey Maya!" },
-    { "role": "assistant", "content": "Oh hi!" }
-  ],
-  "message": "What are you drawing?"
-}
-```
-
-It expects `{ "reply": "..." }` on success or `{ "error": "..." }` on failure.
-
-## Things to check on your side
-
-1. **History format.** Each mode keeps its own history as `{role, content}` with role `"user"` or `"assistant"`. If `app.py` expects a different shape (for example `"bot"` instead of `"assistant"`), tell me and I'll change the frontend. You won't need to change anything.
-2. **Starters reply format.** The frontend splits the reply into 3 cards. It works best when the reply is a numbered list:
-   ```
-   1. First opener
-   2. Second opener
-   3. Third opener
-   ```
-   It also handles `-` and `•` bullets, or one opener per line. Asking the model for a numbered list with no extra commentary gives the cleanest cards.
-3. **Starters with no typed message.** In Starters mode the user can just click "Get 3 starters" without typing anything. The frontend then sends `message: "Give me 3 conversation starters."`.
-4. **Error messages.** The frontend never shows the raw error text to users. It looks for keywords in the `error` string and shows a friendly message instead:
-   - `rate` / `429` → "Lots of people are chatting, wait a few seconds"
-   - `key` / `auth` → "The AI isn't set up correctly yet (API key problem)"
-   - `mode` → "That mode isn't available right now"
-   - anything else → a generic "try again" message
-5. **Timeout.** The frontend gives up after 30 seconds and offers a "Try again" button.
-6. **Static files.** The page loads `style.css` and `script.js` with relative paths from `index.html`, and calls `/api/chat` on the same server. If Flask serves `frontend/` at `/`, no changes are needed.
+- `GET /api/health` reports readiness and demo mode.
+- `POST /api/starters` returns exactly three `starters`, a numbered-list `reply`, follow-up `advice`, and `demo`.
+- `POST /api/chat` handles `starters`, `practice`, and `coach`, preserving the original `reply` contract.
+- Requests carry `{ mode, context, history, message }`. Context supports `person`, `common`, `situation`, `relationship`, `personality`, and `tone`.
+- History uses `user` and `assistant`. The current message is separate and is appended exactly once.
+- The frontend prefers the structured `starters` array so prose does not become extra cards.
+- Errors include a safe `error` and stable `code` for friendly frontend messages.
+- The server's OpenAI timeout is 22 seconds; the browser's is 30 seconds. Retry does not duplicate the user message.
+- Context and completed chats stay in the current browser-tab session. Each mode has its own recent history; context is shared. The backend stores no conversations.
+- Reset cancels the selected mode's pending request and ignores late replies. Clear all session data clears every mode and context field.
+- Express serves frontend and API from the same origin. No separate frontend server or CORS package is needed.
+- Put the key only in `backend/.env` or hosting secrets. Without a key, context-sensitive samples are explicitly labeled demo mode.

@@ -17,6 +17,8 @@
       </div>
     </header>
 
+    <p id="service-status" class="service-status" role="status">Checking your coach…</p>
+
     <!-- Mode picker -->
     <nav class="modes" role="tablist" aria-label="Choose a mode">
       <button class="mode active" role="tab" aria-selected="true" data-mode="starters">
@@ -42,17 +44,36 @@
         <h2>Who do you want to talk to?</h2>
         <label>
           Their name or who they are
-          <input id="person" type="text" placeholder="e.g. Maya from my chemistry class" />
+          <input id="person" type="text" maxlength="200" placeholder="e.g. Maya from my chemistry class" />
         </label>
         <label>
           What you have in common
-          <input id="common" type="text" placeholder="e.g. we both like anime and drawing" />
+          <input id="common" type="text" maxlength="500" placeholder="e.g. we both like anime and drawing" />
         </label>
         <label>
           The situation
-          <input id="situation" type="text" placeholder="e.g. we sit together at lunch" />
+          <input id="situation" type="text" maxlength="1000" placeholder="e.g. we sit together at lunch" />
         </label>
-        <p class="hint">The more you share, the better your coach can help. 🌱</p>
+        <details class="preferences">
+          <summary>Make it sound like you (optional)</summary>
+          <label>How you know them
+            <input id="relationship" type="text" maxlength="200" placeholder="e.g. new classmate, friend, teammate" />
+          </label>
+          <label>Your personality or comfort level
+            <input id="personality" type="text" maxlength="300" placeholder="e.g. shy, curious, prefer short chats" />
+          </label>
+          <label>Preferred tone
+            <select id="tone">
+              <option value="">Natural and friendly</option>
+              <option value="casual">Casual</option>
+              <option value="gentle">Gentle and low-pressure</option>
+              <option value="playful">Light and playful</option>
+              <option value="respectful">Respectful</option>
+            </select>
+          </label>
+        </details>
+        <p class="hint">A nickname is enough. Your chat stays in this tab's session. 🌱</p>
+        <button id="clear-session" class="ghost small" type="button">Clear all session data</button>
       </section>
 
       <!-- Chat -->
@@ -68,13 +89,13 @@
         <div id="confidence" class="confidence" hidden>
           <span class="confidence-emoji">🎉</span>
           <div>
-            <strong>You're ready, go send it!</strong>
-            <p id="confidence-text">You just practiced a real conversation. The hardest part is already done.</p>
+            <strong>You took a step! Go at your own pace.</strong>
+            <p id="confidence-text">This was practice. Try saying hi when you both feel comfortable.</p>
           </div>
         </div>
 
         <form id="composer" class="composer">
-          <textarea id="message" rows="1" placeholder="Type here…" aria-label="Your message"></textarea>
+          <textarea id="message" rows="1" maxlength="2000" placeholder="Type here…" aria-label="Your message"></textarea>
           <button id="send" type="submit" class="primary">Send</button>
         </form>
         <div class="composer-extra">
@@ -83,7 +104,7 @@
       </section>
     </main>
 
-    <footer class="foot">Made with 💛 for shy students everywhere.</footer>
+    <footer class="foot">Made with 💛 for Phoenix Spark 2.0. Practice is a simulation, not a prediction of someone's feelings.</footer>
   </div>
 
   <div id="toast" class="toast" role="status" hidden></div>
