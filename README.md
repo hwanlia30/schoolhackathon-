@@ -9,6 +9,8 @@ A conversation helper for the **human connection** challenge: “How might we ma
 
 The original HTML/CSS/JavaScript frontend is served by a Node.js/Express backend. No database, frontend build step, or account is required.
 
+**Which server should I run?** Use the Node commands below for this version. The team’s earlier Flask/Claude files (`backend/app.py` and `backend/requirements.txt`) are preserved for reference. That server has a different API and cannot run the updated interface. The [earlier Python version](https://github.com/hwanlia30/schoolhackathon-/tree/7b1692ab145c3c4996977db5d169dedc411a4648) includes its matching frontend and instructions.
+
 ## 1. Start the entire app (no API key needed)
 
 Install **Node.js 24 LTS (recommended), or Node.js 22.13+** from [nodejs.org](https://nodejs.org/). npm comes with it. Check your installation with `node --version` and `npm --version`.
