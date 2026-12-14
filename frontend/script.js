@@ -426,7 +426,7 @@ async function sendRequest(request) {
     } else {
       showError(
         "Can't reach Convo Coach",
-        "Check your internet connection, or make sure the server is running (cd backend && python app.py)."
+        "Check your internet connection, or make sure the server is running (cd backend && python3 app.py)."
       );
     }
   } finally {
